@@ -1,0 +1,19 @@
+services:
+  netmon:
+    build: .
+    container_name: docker-netmon
+    ports:
+      - "8000:8000"
+    volumes:
+      # Docker socket so we can list containers and inspect PIDs
+      - /var/run/docker.sock:/var/run/docker.sock
+    # NET_ADMIN + SYS_PTRACE are needed for nsenter + iptables inside namespaces
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_PTRACE
+    # nsenter needs to reach into host PID namespace
+    pid: host
+    # iptables in container namespaces requires this
+    privileged: true
+    restart: unless-stopped

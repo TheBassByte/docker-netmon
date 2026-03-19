@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Docker Net Monitor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #c9d1d9;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --red: #f85149;
+      --orange: #d29922;
+      --tag-bg: #21262d;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", monospace;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* ---- Header ---- */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    header h1 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--accent);
+      letter-spacing: .5px;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .dot.active { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .dot.error  { background: var(--red); }
+    #ws-label { font-size: 12px; color: var(--muted); }
+
+    /* ---- Main layout ---- */
+    main {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* ---- Control panel ---- */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+    .panel-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    select, input[type="text"] {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    select { min-width: 280px; cursor: pointer; }
+    select:focus, input:focus { border-color: var(--accent); }
+
+    button {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity .15s, background .15s;
+      background: var(--tag-bg);
+      color: var(--text);
+    }
+    button:hover { opacity: .85; }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+
+    .btn-primary  { background: var(--accent); color: #0d1117; border-color: var(--accent); }
+    .btn-danger   { background: var(--red);    color: #fff;    border-color: var(--red); }
+    .btn-success  { background: var(--green);  color: #0d1117; border-color: var(--green); }
+    .btn-sm       { padding: 4px 10px; font-size: 12px; }
+
+    /* ---- Stats row ---- */
+    .stats {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 20px;
+      flex: 1;
+      min-width: 150px;
+    }
+    .stat-card .value { font-size: 28px; font-weight: 700; color: var(--accent); }
+    .stat-card .label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .stat-card.danger .value { color: var(--red); }
+    .stat-card.warn .value   { color: var(--orange); }
+    .stat-card.ok .value     { color: var(--green); }
+
+    /* ---- Filter bar ---- */
+    .filter-bar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .filter-bar input { flex: 1; min-width: 220px; }
+    .chip {
+      font-size: 11px;
+      padding: 3px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      background: var(--tag-bg);
+      color: var(--muted);
+      transition: all .15s;
+    }
+    .chip.active { border-color: var(--accent); color: var(--accent); }
+    .chip.red.active { border-color: var(--red); color: var(--red); }
+
+    /* ---- Table ---- */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    thead th {
+      padding: 10px 16px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .6px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    thead th:hover { color: var(--text); }
+    thead th .sort-icon { margin-left: 4px; opacity: .5; }
+    thead th.sorted .sort-icon { opacity: 1; color: var(--accent); }
+
+    tbody tr {
+      border-bottom: 1px solid var(--border);
+      transition: background .1s;
+    }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: rgba(255,255,255,.03); }
+    tbody tr.blocked-row { background: rgba(248, 81, 73, .06); }
+    tbody tr.blocked-row:hover { background: rgba(248, 81, 73, .1); }
+
+    td { padding: 10px 16px; vertical-align: middle; }
+
+    .hostname {
+      font-weight: 600;
+      color: var(--text);
+      font-family: monospace;
+      font-size: 13px;
+    }
+    .hostname-new { animation: flash 1.5s ease; }
+    @keyframes flash {
+      0%   { background: rgba(88,166,255,.25); }
+      100% { background: transparent; }
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-blocked { background: rgba(248,81,73,.2); color: var(--red); border: 1px solid var(--red); }
+    .badge-allowed { background: rgba(63,185,80,.15); color: var(--green); border: 1px solid var(--green); }
+
+    .ip-list { display: flex; flex-wrap: wrap; gap: 4px; }
+    .ip-tag {
+      font-size: 11px;
+      font-family: monospace;
+      background: var(--tag-bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+      color: var(--muted);
+    }
+    .port-tag {
+      font-size: 11px;
+      font-family: monospace;
+      background: var(--tag-bg);
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      padding: 1px 6px;
+      color: var(--orange);
+    }
+    .count { font-weight: 700; font-size: 14px; }
+    .ts { font-size: 11px; color: var(--muted); font-family: monospace; }
+
+    /* ---- Empty state ---- */
+    .empty {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--muted);
+    }
+    .empty .icon { font-size: 48px; margin-bottom: 12px; }
+    .empty p { font-size: 14px; }
+
+    /* ---- Toast ---- */
+    #toast {
+      position: fixed;
+      bottom: 24px; right: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 18px;
+      font-size: 13px;
+      opacity: 0;
+      transition: opacity .3s;
+      pointer-events: none;
+      z-index: 9999;
+      max-width: 360px;
+    }
+    #toast.show { opacity: 1; }
+    #toast.ok   { border-color: var(--green); color: var(--green); }
+    #toast.err  { border-color: var(--red);   color: var(--red);   }
+
+    /* ---- Scrollbar ---- */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🛡 Docker Net Monitor</h1>
+  <div class="dot" id="ws-dot"></div>
+  <span id="ws-label">Disconnected</span>
+</header>
+
+<main>
+  <!-- Container selector -->
+  <div class="panel">
+    <div class="panel-title">Container</div>
+    <div class="controls">
+      <select id="container-select">
+        <option value="">— select a container —</option>
+      </select>
+      <button id="btn-refresh-containers" onclick="loadContainers()">↻ Refresh</button>
+      <button id="btn-start" class="btn-primary" onclick="startMonitor()" disabled>▶ Start</button>
+      <button id="btn-stop"  class="btn-danger"  onclick="stopMonitor()"  disabled>■ Stop</button>
+      <button id="btn-clear" onclick="clearTraffic()" disabled>⌫ Clear</button>
+      <span id="monitor-label" style="font-size:13px;color:var(--muted);margin-left:8px;"></span>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats">
+    <div class="stat-card ok">
+      <div class="value" id="stat-hosts">0</div>
+      <div class="label">Unique Hosts</div>
+    </div>
+    <div class="stat-card">
+      <div class="value" id="stat-total">0</div>
+      <div class="label">Total Connections</div>
+    </div>
+    <div class="stat-card danger">
+      <div class="value" id="stat-blocked">0</div>
+      <div class="label">Blocked Hosts</div>
+    </div>
+    <div class="stat-card warn">
+      <div class="value" id="stat-new">0</div>
+      <div class="label">New (last 60s)</div>
+    </div>
+  </div>
+
+  <!-- Filter & sort -->
+  <div class="panel">
+    <div class="panel-title">Filter</div>
+    <div class="filter-bar">
+      <input type="text" id="filter-input" placeholder="Filter by hostname or IP…" oninput="renderTable()"/>
+      <span class="chip active" id="chip-all"     onclick="setFilter('all')">All</span>
+      <span class="chip"        id="chip-blocked" onclick="setFilter('blocked')" style="color:var(--red)">🚫 Blocked only</span>
+      <span class="chip"        id="chip-new"     onclick="setFilter('new')">⚡ Recent (60s)</span>
+      <button class="btn-sm" onclick="document.getElementById('filter-input').value='';renderTable()">✕ Clear</button>
+    </div>
+  </div>
+
+  <!-- Traffic table -->
+  <div class="table-wrap">
+    <table id="traffic-table">
+      <thead>
+        <tr>
+          <th onclick="sortBy('hostname')" id="th-hostname">Hostname <span class="sort-icon">↕</span></th>
+          <th onclick="sortBy('count')"    id="th-count"    class="sorted">Connections <span class="sort-icon">↓</span></th>
+          <th>IPs</th>
+          <th>Ports</th>
+          <th onclick="sortBy('last_seen')" id="th-last_seen">Last Seen <span class="sort-icon">↕</span></th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="traffic-body"></tbody>
+    </table>
+    <div id="empty-state" class="empty">
+      <div class="icon">📡</div>
+      <p>Select a container and click <strong>Start</strong> to begin monitoring network traffic.</p>
+    </div>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+  // ---------------------------------------------------------------- //
+  //  State                                                            //
+  // ---------------------------------------------------------------- //
+  let traffic   = {};
+  let ws        = null;
+  let wsActive  = false;
+  let sortKey   = 'count';
+  let sortDir   = -1;       // -1 = desc, 1 = asc
+  let filterMode = 'all';
+  let monitoringId = null;
+  let knownHosts = new Set();
+
+  // ---------------------------------------------------------------- //
+  //  Init                                                             //
+  // ---------------------------------------------------------------- //
+  window.addEventListener('DOMContentLoaded', () => {
+    loadContainers();
+    connectWS();
+    // also poll status so we re-sync if page reloads mid-session
+    fetch('/api/status').then(r => r.json()).then(s => {
+      if (s.monitoring) {
+        monitoringId = s.monitoring;
+        document.getElementById('monitor-label').textContent = '● Monitoring ' + s.monitoring;
+        document.getElementById('btn-stop').disabled  = false;
+        document.getElementById('btn-clear').disabled = false;
+        document.getElementById('btn-start').disabled = true;
+      }
+    }).catch(() => {});
+  });
+
+  // ---------------------------------------------------------------- //
+  //  WebSocket                                                        //
+  // ---------------------------------------------------------------- //
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+    ws.onopen  = () => { wsActive = true;  setWsDot(true);  };
+    ws.onclose = () => { wsActive = false; setWsDot(false); setTimeout(connectWS, 3000); };
+    ws.onerror = () => { wsActive = false; setWsDot(false); };
+
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'traffic') {
+        // detect new hosts
+        Object.keys(msg.data).forEach(h => {
+          if (!knownHosts.has(h)) {
+            knownHosts.add(h);
+            setTimeout(() => { highlightNew(h); }, 50);
+          }
+        });
+        traffic = msg.data;
+        monitoringId = msg.monitoring;
+        renderStats();
+        renderTable();
+      }
+    };
+  }
+
+  function setWsDot(active) {
+    const dot = document.getElementById('ws-dot');
+    const lbl = document.getElementById('ws-label');
+    dot.className = 'dot' + (active ? ' active' : ' error');
+    lbl.textContent = active ? 'Live' : 'Reconnecting…';
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Container controls                                               //
+  // ---------------------------------------------------------------- //
+  async function loadContainers() {
+    const sel = document.getElementById('container-select');
+    const prev = sel.value;
+    try {
+      const res  = await fetch('/api/containers');
+      const list = await res.json();
+      sel.innerHTML = '<option value="">— select a container —</option>';
+      list.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = `${c.name}  (${c.image})  —  ${c.status}`;
+        if (c.id === prev) opt.selected = true;
+        sel.appendChild(opt);
+      });
+      if (!prev) document.getElementById('btn-start').disabled = false;
+      document.getElementById('btn-start').disabled = !sel.value;
+    } catch (err) {
+      toast('Could not load containers: ' + err.message, 'err');
+    }
+    sel.onchange = () => {
+      document.getElementById('btn-start').disabled = !sel.value;
+    };
+  }
+
+  async function startMonitor() {
+    const id = document.getElementById('container-select').value;
+    if (!id) return;
+    try {
+      await fetch('/api/monitor/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ container_id: id }),
+      });
+      monitoringId = id;
+      document.getElementById('btn-start').disabled = true;
+      document.getElementById('btn-stop').disabled  = false;
+      document.getElementById('btn-clear').disabled = false;
+      document.getElementById('monitor-label').textContent = '● Monitoring ' + id.slice(0, 12);
+      knownHosts.clear();
+      toast('Monitoring started', 'ok');
+    } catch (err) {
+      toast('Failed to start: ' + err.message, 'err');
+    }
+  }
+
+  async function stopMonitor() {
+    try {
+      await fetch('/api/monitor/stop', { method: 'POST' });
+      monitoringId = null;
+      document.getElementById('btn-start').disabled = false;
+      document.getElementById('btn-stop').disabled  = true;
+      document.getElementById('monitor-label').textContent = '';
+      toast('Monitoring stopped', 'ok');
+    } catch (err) {
+      toast('Failed to stop: ' + err.message, 'err');
+    }
+  }
+
+  async function clearTraffic() {
+    try {
+      await fetch('/api/monitor/clear', { method: 'POST' });
+      traffic = {};
+      knownHosts.clear();
+      renderStats();
+      renderTable();
+      toast('Traffic cleared', 'ok');
+    } catch (err) {
+      toast('Failed to clear: ' + err.message, 'err');
+    }
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Block / Unblock                                                  //
+  // ---------------------------------------------------------------- //
+  async function toggleBlock(hostname, currentlyBlocked) {
+    if (!monitoringId) { toast('Start monitoring first', 'err'); return; }
+    const action = currentlyBlocked ? 'unblock' : 'block';
+    try {
+      const res = await fetch('/api/block', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hostname, container_id: monitoringId, action }),
+      });
+      const data = await res.json();
+      if (data.status === 'blocked')   toast(`Blocked ${hostname}`, 'err');
+      if (data.status === 'unblocked') toast(`Unblocked ${hostname}`, 'ok');
+    } catch (err) {
+      toast('Block failed: ' + err.message, 'err');
+    }
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Render stats                                                     //
+  // ---------------------------------------------------------------- //
+  function renderStats() {
+    const rows     = Object.values(traffic);
+    const now      = Date.now() / 1000;
+    const blocked  = rows.filter(r => r.blocked).length;
+    const recent   = rows.filter(r => now - r.last_seen < 60).length;
+    const total    = rows.reduce((s, r) => s + r.count, 0);
+
+    document.getElementById('stat-hosts').textContent   = rows.length;
+    document.getElementById('stat-total').textContent   = total.toLocaleString();
+    document.getElementById('stat-blocked').textContent = blocked;
+    document.getElementById('stat-new').textContent     = recent;
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Render table                                                     //
+  // ---------------------------------------------------------------- //
+  function renderTable() {
+    const filterText  = document.getElementById('filter-input').value.toLowerCase();
+    const now         = Date.now() / 1000;
+
+    let rows = Object.values(traffic);
+
+    // Mode filter
+    if (filterMode === 'blocked') rows = rows.filter(r => r.blocked);
+    if (filterMode === 'new')     rows = rows.filter(r => now - r.last_seen < 60);
+
+    // Text filter
+    if (filterText) {
+      rows = rows.filter(r =>
+        r.hostname.toLowerCase().includes(filterText) ||
+        (r.ips || []).some(ip => ip.includes(filterText))
+      );
+    }
+
+    // Sort
+    rows.sort((a, b) => {
+      let av = a[sortKey], bv = b[sortKey];
+      if (typeof av === 'string') av = av.toLowerCase(), bv = bv.toLowerCase();
+      return av < bv ? sortDir : av > bv ? -sortDir : 0;
+    });
+
+    const tbody = document.getElementById('traffic-body');
+    const empty = document.getElementById('empty-state');
+
+    if (rows.length === 0) {
+      tbody.innerHTML = '';
+      empty.style.display = Object.keys(traffic).length ? 'block' : 'block';
+      if (Object.keys(traffic).length && filterText) {
+        empty.querySelector('p').textContent = 'No results match your filter.';
+        empty.querySelector('.icon').textContent = '🔍';
+      } else {
+        empty.querySelector('p').innerHTML = 'Select a container and click <strong>Start</strong> to begin monitoring network traffic.';
+        empty.querySelector('.icon').textContent = '📡';
+      }
+      return;
+    }
+
+    empty.style.display = 'none';
+
+    tbody.innerHTML = rows.map(r => {
+      const ips   = (r.ips   || []).map(ip   => `<span class="ip-tag">${ip}</span>`).join('');
+      const ports = (r.ports || []).slice(0, 8).map(p  => `<span class="port-tag">${p}</span>`).join('');
+      const more  = r.ports && r.ports.length > 8 ? `<span class="ip-tag">+${r.ports.length - 8}</span>` : '';
+      const ts    = r.last_seen ? new Date(r.last_seen * 1000).toLocaleTimeString() : '–';
+      const badge = r.blocked
+        ? `<span class="badge badge-blocked">🚫 Blocked</span>`
+        : `<span class="badge badge-allowed">✓ Allowed</span>`;
+      const btnLabel = r.blocked ? 'Unblock' : 'Block';
+      const btnClass = r.blocked ? 'btn-success btn-sm' : 'btn-danger btn-sm';
+      const rowClass = r.blocked ? 'blocked-row' : '';
+      const hn = escHtml(r.hostname);
+
+      return `<tr class="${rowClass}" id="row-${hn}">
+        <td><span class="hostname">${hn}</span></td>
+        <td><span class="count">${r.count.toLocaleString()}</span></td>
+        <td><div class="ip-list">${ips}</div></td>
+        <td><div class="ip-list">${ports}${more}</div></td>
+        <td><span class="ts">${ts}</span></td>
+        <td>${badge}</td>
+        <td><button class="${btnClass}" onclick="toggleBlock('${hn}', ${r.blocked})">${btnLabel}</button></td>
+      </tr>`;
+    }).join('');
+  }
+
+  function highlightNew(hostname) {
+    const row = document.getElementById('row-' + hostname);
+    if (row) {
+      row.querySelector('.hostname').classList.add('hostname-new');
+      setTimeout(() => row.querySelector('.hostname').classList.remove('hostname-new'), 2000);
+    }
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Sort                                                             //
+  // ---------------------------------------------------------------- //
+  function sortBy(key) {
+    if (sortKey === key) sortDir = -sortDir;
+    else { sortKey = key; sortDir = -1; }
+
+    document.querySelectorAll('thead th').forEach(th => {
+      th.classList.remove('sorted');
+      const icon = th.querySelector('.sort-icon');
+      if (icon) icon.textContent = '↕';
+    });
+    const th = document.getElementById('th-' + key);
+    if (th) {
+      th.classList.add('sorted');
+      th.querySelector('.sort-icon').textContent = sortDir === -1 ? '↓' : '↑';
+    }
+    renderTable();
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Filter chips                                                     //
+  // ---------------------------------------------------------------- //
+  function setFilter(mode) {
+    filterMode = mode;
+    ['all', 'blocked', 'new'].forEach(m => {
+      const el = document.getElementById('chip-' + m);
+      if (el) el.classList.toggle('active', m === mode);
+    });
+    renderTable();
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Toast                                                            //
+  // ---------------------------------------------------------------- //
+  let toastTimer = null;
+  function toast(msg, type = 'ok') {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className   = 'show ' + type;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = ''; }, 3000);
+  }
+
+  // ---------------------------------------------------------------- //
+  //  Utils                                                            //
+  // ---------------------------------------------------------------- //
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+</script>
+</body>
+</html>
